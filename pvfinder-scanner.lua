@@ -101,10 +101,22 @@ local function postFeed(bodyTable)
     if not ok then
       return false, tostring(res)
     end
-    local raw = (res and (res.Body or res.body)) or ""
-    if raw == "" then
-      return true, {}
+    if type(res) ~= "table" then
+      return false, "Respuesta HTTP inválida del feed"
     end
+
+    local status = tonumber(res.StatusCode or res.Status or res.status_code)
+    local raw = (res.Body or res.body or "")
+
+    -- No marcar como enviado si el servidor respondió con error (401, 403, 404, 500, etc.).
+    if status and (status < 200 or status >= 300) then
+      return false, ("HTTP %d: %s"):format(status, tostring(raw):sub(1, 300))
+    end
+
+    if raw == "" then
+      return true, { status = status or "accepted" }
+    end
+
     local decOk, decoded = pcall(function()
       return HttpService:JSONDecode(raw)
     end)
