@@ -41,6 +41,32 @@ for _, n in ipairs(CATALOG) do
   CATALOG_LOOKUP[n:lower()] = n
 end
 
+-- Entidades que el escáner debe ignorar, independientemente de su rareza.
+local IGNORE_NAMES = {
+  ["gargola"] = true,
+  ["purejellyfish"] = true,
+  ["razorg"] = true,
+  ["stag"] = true,
+  ["canefang"] = true,
+  ["nutcrackerconductor"] = true,
+  ["mutantshark"] = true,
+}
+
+local function normalizeName(name)
+  if type(name) ~= "string" then return "" end
+  return name:lower():gsub("[^%w]", "")
+end
+
+local function isIgnored(name)
+  local normalized = normalizeName(name)
+  if IGNORE_NAMES[normalized] then return true end
+  -- También descarta variantes con prefijos/sufijos, como "Secret Gargola".
+  for ignored in pairs(IGNORE_NAMES) do
+    if normalized:find(ignored, 1, true) then return true end
+  end
+  return false
+end
+
 -- ═════════════════════════════════════════════════════════════
 -- 2. UTILIDADES
 -- ═════════════════════════════════════════════════════════════
@@ -233,7 +259,7 @@ local function scanByAttributes()
     local rarity = attr(obj, "Rarity", "Tier", "RarityName")
     if type(rarity) == "string" and RARITIES[rarity] then
       local rawName = attr(obj, "Name", "EggName", "CreatureName", "DisplayName") or obj.Name
-      if type(rawName) == "string" and #rawName > 2 then
+      if type(rawName) == "string" and #rawName > 2 and not isIgnored(rawName) then
         local mut, clean = splitMutation(rawName)
         local rate = attr(obj, "Rate", "Income", "MoneyPerSec", "PerSec")
         local formattedRate = "$0/s"
@@ -260,7 +286,7 @@ local function scanByStringValues()
     if obj:IsA("StringValue") and (obj.Name == "Rarity" or obj.Name == "Tier") then
       if RARITIES[obj.Value] then
         local parent = obj.Parent
-        if parent then
+        if parent and not isIgnored(parent.Name) then
           local mut, clean = splitMutation(parent.Name)
           local rate = nil
           for _, child in ipairs(parent:GetDescendants()) do
@@ -291,7 +317,7 @@ local function scanByText()
         local rate = findRate(obj.Text)
         local mut, clean = splitMutation(obj.Text:gsub("%s*%b()", ""))
         clean = clean:gsub("%s*%$.*$", ""):gsub("^%s+", ""):gsub("%s+$", "")
-        if #clean > 2 then
+        if #clean > 2 and not isIgnored(clean) then
           return {
             name     = clean,
             rarity   = rarity,
@@ -313,7 +339,7 @@ local function scanByCatalog()
   for _, obj in ipairs(workspace:GetDescendants()) do
     local mut, clean = splitMutation(obj.Name)
     local hit = CATALOG_LOOKUP[clean:lower()]
-    if hit then
+    if hit and not isIgnored(hit) then
       local explicitRarity = attr(obj, "Rarity", "Tier", "RarityName")
       return {
         name     = hit,
@@ -462,6 +488,9 @@ if state.jobId and state.jobId == game.JobId then
     else
       log("error enviando detección", { error = tostring(err) })
     end
+
+    -- Pausa breve después de reportar la detección antes de solicitar otro servidor.
+    sleep(2)
   else
     log("nada relevante en este servidor")
   end
